@@ -1,0 +1,51 @@
+# ======================================================
+# NeuroAI Backend Gateway (.gitignore) - Node.js Express
+# ======================================================
+
+# Dependencies (Never commit node_modules)
+node_modules/
+jspm_packages/
+
+# Environment Variables & Secrets (CRITICAL: Never commit .env!)
+.env
+.env.*
+!.env.example
+
+# Production & Build Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test Coverage & Tooling Outputs
+coverage/
+.nyc_output/
+.clinic/
+
+# Process and Runtime Artifacts
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# OS Generated Files
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Editor & IDE User Settings
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.bak
