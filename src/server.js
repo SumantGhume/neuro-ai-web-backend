@@ -111,3 +111,6 @@ if (process.env.NODE_ENV !== 'test') {
 }
 
 export default app;
+
+
+/// Testing Note: The server is not started automatically when NODE_ENV is set to 'test'. This allows for controlled testing of the server without initiating the listening process, which is useful for integration tests and avoids port conflicts during automated testing.
