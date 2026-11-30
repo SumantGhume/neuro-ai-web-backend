@@ -13,6 +13,8 @@ import usageRoutes from './routes/usageRoutes.js';
 import planRoutes from './routes/planRoutes.js';
 import gatewayRoutes from './routes/gatewayRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import providerRoutes from './routes/providerRoutes.js';
+import benchmarkRoutes from './routes/benchmarkRoutes.js';
 
 import { notFoundHandler, globalErrorHandler } from './middleware/errorHandler.js';
 
@@ -74,6 +76,8 @@ app.use('/api/keys', keyRoutes);
 app.use('/api/usage', usageRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/providers', providerRoutes);
+app.use('/api/benchmarks', benchmarkRoutes);
 
 // High-Throughput AI Gateway Router
 app.use('/v1', gatewayRoutes);
@@ -100,6 +104,10 @@ export async function startServer() {
 ======================================================
     `);
   });
+
+  // Prevent Node.js from resetting long-running local AI inference connections (ECONNRESET)
+  server.requestTimeout = 180000;
+  server.headersTimeout = 185000;
 
   return server;
 }
