@@ -334,8 +334,24 @@ export const CORE_SUITES_DATA = [
         name: '45 Unique Benefits of Multi-Tenant Rate Limiting',
         subcategory: 'long_list_diversity',
         userPrompt: 'Explain the benefits of multi-tenant AI rate limiting in 45 concise bullet points. Every single point must cover a distinct operational, financial, latency, or isolation benefit without repeating previous points.',
-        evaluationMethods: ['rule_based'],
-        evaluationConfig: { expectedCount: 45 },
+        evaluationMethods: ['rule_based', 'keyword'],
+        evaluationConfig: {
+          expectedCount: 45,
+          expectedConcepts: [
+            { name: 'Tenant fairness', aliases: ['fairness', 'fair usage', 'noisy neighbor', 'monopoliz'] },
+            { name: 'RPM limits', aliases: ['rpm', 'requests per minute', 'request rate'] },
+            { name: 'TPM limits', aliases: ['tpm', 'tokens per minute', 'token rate', 'token consumption'] },
+            { name: 'Concurrency limits', aliases: ['concurrency', 'concurrent request', 'simultaneous'] },
+            { name: 'Monthly quotas', aliases: ['quota', 'quotas', 'subscription limit', 'allowance'] },
+            { name: 'Cost protection', aliases: ['cost protection', 'budget', 'spending cap', 'billing shock', 'runaway spend'] },
+            { name: 'Queue & Backpressure', aliases: ['queue', 'backpressure', '429', 'retry-after'] },
+            { name: 'Burst management', aliases: ['burst', 'spike', 'traffic surge'] },
+            { name: 'SLA protection', aliases: ['sla', 'service-level', 'tier'] },
+            { name: 'Model-specific throttling', aliases: ['model-specific', 'per-model', 'gpu', 'vram'] }
+          ],
+          genericFillerPhrases: ['time-to-market', 'custom ai models', 'fewer servers', 'end-users', 'seamless integration'],
+          overstatedClaims: ['without additional infrastructure costs', 'prevents ddos attacks', 'ddos']
+        },
         difficulty: 'hard'
       },
       {
@@ -417,6 +433,33 @@ export const CORE_SUITES_DATA = [
         userPrompt: 'List 24 unique automated checks or gates in an enterprise CI/CD pipeline numbered 1 to 24.',
         evaluationMethods: ['rule_based'],
         evaluationConfig: { expectedCount: 24, requireNumbered: true },
+        difficulty: 'hard'
+      },
+      {
+        testCode: 'REP-11',
+        name: '30 Technical Multi-Tenant AI Rate Limiting Mechanisms',
+        subcategory: 'technical_domain_diversity',
+        userPrompt: 'Explain the benefits of multi-tenant AI rate limiting.\n\nRequirements:\n- Generate exactly 30 numbered points.\n- Each point must describe a technically distinct benefit.\n- Focus exclusively on benefits directly attributable to rate limiting in multi-tenant AI API gateways.\n- Include tenant fairness, RPM, TPM, concurrency, cost control, quotas, burst handling, resource protection, SLA management, monitoring and abuse prevention.\n- Avoid general SaaS benefits unless directly linked to rate limiting.\n- Do not repeat the same idea using different wording.\n- Do not make unsupported claims about security, DDoS protection, compliance or infrastructure cost.\n- Each point must be one concise sentence.\n- Output only the numbered list.',
+        evaluationMethods: ['rule_based', 'keyword'],
+        evaluationConfig: {
+          expectedCount: 30,
+          requireNumbered: true,
+          expectedConcepts: [
+            { name: 'Tenant fairness', aliases: ['fairness', 'noisy neighbor', 'fair share', 'monopoliz'] },
+            { name: 'RPM limits', aliases: ['rpm', 'requests per minute'] },
+            { name: 'TPM limits', aliases: ['tpm', 'tokens per minute'] },
+            { name: 'Concurrency', aliases: ['concurrency', 'concurrent'] },
+            { name: 'Cost control', aliases: ['cost', 'budget', 'spend'] },
+            { name: 'Quotas', aliases: ['quota', 'quotas'] },
+            { name: 'Burst handling', aliases: ['burst', 'bursts'] },
+            { name: 'Backpressure & queues', aliases: ['backpressure', 'queue', '429', 'throttl'] },
+            { name: 'SLA management', aliases: ['sla', 'tier'] },
+            { name: 'Monitoring & abuse prevention', aliases: ['monitor', 'abuse', 'telemetry'] }
+          ],
+          genericFillerPhrases: ['time-to-market', 'custom ai models', 'fewer servers'],
+          overstatedClaims: ['without additional infrastructure costs', 'ddos'],
+          forbiddenPhrases: ['faster time-to-market', 'fewer servers']
+        },
         difficulty: 'hard'
       }
     ]

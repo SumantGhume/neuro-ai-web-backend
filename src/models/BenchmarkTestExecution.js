@@ -56,6 +56,7 @@ const benchmarkTestExecutionSchema = new mongoose.Schema(
     failureType: { type: String, default: null },
     evaluations: { type: [evaluationEntrySchema], default: [] },
     duplicationReport: { type: mongoose.Schema.Types.Mixed, default: null },
+    diagnosticSummary: { type: mongoose.Schema.Types.Mixed, default: null },
     judgeResult: { type: mongoose.Schema.Types.Mixed, default: null },
     manualReview: {
       overridden: { type: Boolean, default: false },

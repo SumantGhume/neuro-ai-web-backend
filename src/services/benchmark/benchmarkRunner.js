@@ -121,16 +121,18 @@ export async function cancelBenchmarkRun(runId) {
     { status: 'cancelled', completedAt: new Date() }
   );
   const executions = await BenchmarkTestExecution.find({ runId }).lean();
-  const run = await BenchmarkRun.findById(runId);
+  const run = await BenchmarkRun.findById(runId).lean();
   if (run) {
     const cancelledCount = executions.filter((e) => e.status === 'cancelled').length;
     const weights = run.scoringSnapshot?.qualityWeights || DEFAULT_QUALITY_WEIGHTS;
-    run.status = 'cancelled';
-    run.cancelledTests = cancelledCount;
-    run.completedAt = new Date();
-    run.durationMs = run.startedAt ? Date.now() - run.startedAt.getTime() : 0;
-    run.modelSummaries = buildRunModelSummaries(run, executions, weights);
-    await run.save();
+    const startedMs = run.startedAt ? new Date(run.startedAt).getTime() : null;
+    await BenchmarkRun.findByIdAndUpdate(runId, {
+      status: 'cancelled',
+      cancelledTests: cancelledCount,
+      completedAt: new Date(),
+      durationMs: startedMs ? Date.now() - startedMs : 0,
+      modelSummaries: buildRunModelSummaries(run, executions, weights)
+    });
   }
   await appendRunLog(runId, 'warn', 'Benchmark run cancelled by administrator.');
   return BenchmarkRun.findById(runId);
@@ -289,6 +291,7 @@ async function executeSingleExecution({
   execDoc.failureType = evalOut.failureType;
   execDoc.evaluations = evalOut.evaluations;
   execDoc.duplicationReport = evalOut.duplicationReport;
+  execDoc.diagnosticSummary = evalOut.diagnosticSummary;
   execDoc.judgeResult = judgeResult;
   execDoc.latencyMs = providerResult.latencyMs;
   execDoc.ttftMs = providerResult.ttftMs;
@@ -400,33 +403,29 @@ async function executeBenchmarkRun(runId, controller) {
     })
   );
 
-  // Finalize run status & aggregate summaries
-  const refreshedRun = await BenchmarkRun.findById(runId);
+  // Finalize run status & aggregate summaries atomically (avoids __v race with concurrent cancel)
+  const refreshedRun = await BenchmarkRun.findById(runId).lean();
   if (!refreshedRun) return;
 
   const allExecs = await BenchmarkTestExecution.find({ runId }).lean();
   const summaries = buildRunModelSummaries(refreshedRun, allExecs, scoringWeights);
+  const finalStatus = controller.signal.aborted || refreshedRun.status === 'cancelled' ? 'cancelled' : 'completed';
+  const startedMs = refreshedRun.startedAt ? new Date(refreshedRun.startedAt).getTime() : null;
 
-  refreshedRun.completedTests = allExecs.filter((e) => e.status === 'completed').length;
-  refreshedRun.failedTests = allExecs.filter((e) => e.status === 'failed').length;
-  refreshedRun.cancelledTests = allExecs.filter((e) => e.status === 'cancelled').length;
-  refreshedRun.totalCost = Number(
-    allExecs.reduce((s, e) => s + (e.costAvailable && typeof e.cost === 'number' ? e.cost : 0), 0).toFixed(6)
-  );
-
-  if (controller.signal.aborted || refreshedRun.status === 'cancelled') {
-    refreshedRun.status = 'cancelled';
-  } else {
-    refreshedRun.status = 'completed';
-  }
-  refreshedRun.currentModel = null;
-  refreshedRun.currentTest = null;
-  refreshedRun.completedAt = new Date();
-  refreshedRun.durationMs = refreshedRun.startedAt
-    ? Date.now() - refreshedRun.startedAt.getTime()
-    : 0;
-  refreshedRun.modelSummaries = summaries;
-  await refreshedRun.save();
+  await BenchmarkRun.findByIdAndUpdate(runId, {
+    status: finalStatus,
+    completedTests: allExecs.filter((e) => e.status === 'completed').length,
+    failedTests: allExecs.filter((e) => e.status === 'failed').length,
+    cancelledTests: allExecs.filter((e) => e.status === 'cancelled').length,
+    totalCost: Number(
+      allExecs.reduce((s, e) => s + (e.costAvailable && typeof e.cost === 'number' ? e.cost : 0), 0).toFixed(6)
+    ),
+    currentModel: null,
+    currentTest: null,
+    completedAt: new Date(),
+    durationMs: startedMs ? Date.now() - startedMs : 0,
+    modelSummaries: summaries
+  });
 
   await appendRunLog(
     runId,

@@ -123,36 +123,50 @@ export async function ensureBenchmarkSeedData(forceReseed = false) {
     );
   }
 
-  const existingSuiteCount = await BenchmarkSuite.countDocuments();
-  if (existingSuiteCount === 0 || forceReseed) {
-    const allSuites = [...CORE_SUITES_DATA, ...EXTENDED_SUITES_DATA];
-    for (const suiteDef of allSuites) {
-      let suite = await BenchmarkSuite.findOne({ slug: suiteDef.slug });
-      if (!suite) {
-        suite = await BenchmarkSuite.create({
-          name: suiteDef.name,
-          slug: suiteDef.slug,
-          category: suiteDef.category,
-          description: suiteDef.description,
-          tags: suiteDef.tags,
-          enabled: true,
-          isSystemDefault: true,
-          testCount: suiteDef.cases.length
-        });
-      }
+  const allSuites = [...CORE_SUITES_DATA, ...EXTENDED_SUITES_DATA];
+  for (const suiteDef of allSuites) {
+    let suite = await BenchmarkSuite.findOne({ slug: suiteDef.slug });
+    if (!suite) {
+      suite = await BenchmarkSuite.create({
+        name: suiteDef.name,
+        slug: suiteDef.slug,
+        category: suiteDef.category,
+        description: suiteDef.description,
+        tags: suiteDef.tags,
+        enabled: true,
+        isSystemDefault: true,
+        testCount: suiteDef.cases.length
+      });
+    }
 
-      const existingCases = await BenchmarkTestCase.countDocuments({ suiteId: suite._id });
-      if (existingCases === 0) {
-        const docs = suiteDef.cases.map((tc) => ({
+    const existingCases = await BenchmarkTestCase.find({ suiteId: suite._id }).select('testCode evaluationConfig').lean();
+    const existingCodeMap = new Map(existingCases.map((c) => [c.testCode, c]));
+    const missingDocs = [];
+
+    for (const tc of suiteDef.cases) {
+      const prev = existingCodeMap.get(tc.testCode);
+      if (!prev) {
+        missingDocs.push({
           suiteId: suite._id,
           category: suiteDef.category === 'safety' && tc.testCode.startsWith('TOOL-') ? 'tool_calling' : suiteDef.category,
           ...tc,
           enabled: true
-        }));
-        await BenchmarkTestCase.insertMany(docs);
-        suite.testCount = docs.length;
-        await suite.save();
+        });
+      } else if (
+        tc.evaluationConfig?.expectedConcepts &&
+        !prev.evaluationConfig?.expectedConcepts
+      ) {
+        await BenchmarkTestCase.findByIdAndUpdate(prev._id, {
+          evaluationMethods: tc.evaluationMethods,
+          evaluationConfig: tc.evaluationConfig
+        });
       }
+    }
+
+    if (missingDocs.length > 0) {
+      await BenchmarkTestCase.insertMany(missingDocs);
+      suite.testCount = await BenchmarkTestCase.countDocuments({ suiteId: suite._id });
+      await suite.save();
     }
   }
 

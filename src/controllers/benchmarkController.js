@@ -972,7 +972,11 @@ export async function getModelEvaluationDetails(req, res, next) {
       .lean();
 
     const repetitionFindings = executions
-      .filter((e) => e.duplicationReport && e.duplicationReport.duplicateItems > 0)
+      .filter(
+        (e) =>
+          e.duplicationReport &&
+          (e.duplicationReport.duplicateItems > 0 || (e.duplicationReport.semanticOverlaps || 0) > 0)
+      )
       .slice(0, 15)
       .map((e) => ({
         executionId: e._id,
@@ -980,7 +984,13 @@ export async function getModelEvaluationDetails(req, res, next) {
         duplicateRate: e.duplicationReport.duplicateRate,
         uniqueItems: e.duplicationReport.uniqueItems,
         totalItems: e.duplicationReport.totalItems,
-        repeatedGroups: e.duplicationReport.repeatedGroups
+        exactDuplicates: e.duplicationReport.exactDuplicates ?? e.duplicationReport.duplicateItems ?? 0,
+        semanticOverlaps: e.duplicationReport.semanticOverlaps ?? 0,
+        distinctConceptEstimate: e.duplicationReport.distinctConceptEstimate ?? e.duplicationReport.uniqueItems,
+        status: e.duplicationReport.status || 'WARN',
+        repeatedGroups: e.duplicationReport.repeatedGroups || [],
+        semanticOverlapGroups: e.duplicationReport.semanticOverlapGroups || [],
+        conceptClusters: e.duplicationReport.conceptClusters || []
       }));
 
     res.json({

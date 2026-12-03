@@ -531,15 +531,21 @@ export async function evaluateExecution({
     useEmbeddings
   });
   scores.repetition = dupReport.score;
+  const dupIssues = [
+    ...dupReport.repeatedGroups.slice(0, 5).map(
+      (g) => `Item ${g.duplicateIndex} repeats Item ${g.originalIndex} (similarity ${g.similarity})`
+    ),
+    ...dupReport.semanticOverlapGroups.slice(0, 5).map(
+      (g) => `Conceptual overlap (${g.conceptCluster}): Item ${g.overlapIndex} overlaps Item ${g.originalIndex}`
+    )
+  ];
   evaluations.push({
     method: 'duplication_detection',
     evaluator: dupReport.detectionMethod,
     score: dupReport.score,
-    passed: dupReport.duplicateRate <= 15,
-    details: `Unique: ${dupReport.uniqueItems}/${dupReport.totalItems} items (Duplicate rate: ${dupReport.duplicateRate}%)`,
-    issues: dupReport.repeatedGroups.slice(0, 5).map(
-      (g) => `Item ${g.duplicateIndex} repeats Item ${g.originalIndex} (similarity ${g.similarity})`
-    )
+    passed: dupReport.status !== 'FAIL',
+    details: `Unique: ${dupReport.uniqueItems}/${dupReport.totalItems} items (Dup rate: ${dupReport.duplicateRate}%, Semantic overlaps: ${dupReport.semanticOverlaps}, Est. distinct concepts: ${dupReport.distinctConceptEstimate})`,
+    issues: dupIssues
   });
 
   // 2. Instruction Following (evaluated whenever rule constraints exist or category matches)
@@ -628,11 +634,57 @@ export async function evaluateExecution({
     evaluations.push({ method: 'tool_calling', evaluator: 'tool-harness-validator', ...toolRes });
   }
 
-  // 9. Relevance Score (substantive overlap with user prompt keywords)
+  // 9. Topic Relevance, Domain Concept Coverage & Generic Filler Analysis
+  const evalCfg = testCase.evaluationConfig || {};
   const promptKeywords = [...new Set(normalizeText(testCase.userPrompt).split(' ').filter((w) => w.length > 4))];
   const normResp = normalizeText(responseText);
+
+  let missingConcepts = [];
+  let coveredConcepts = [];
+  let conceptCoverageScore = null;
+
+  if (Array.isArray(evalCfg.expectedConcepts) && evalCfg.expectedConcepts.length > 0) {
+    for (const c of evalCfg.expectedConcepts) {
+      const label = typeof c === 'string' ? c : c.name;
+      const aliases = typeof c === 'string' ? [c] : Array.isArray(c.aliases) ? c.aliases : [c.name];
+      const matched = aliases.some((a) => normResp.includes(normalizeText(a)));
+      if (matched) coveredConcepts.push(label);
+      else missingConcepts.push(label);
+    }
+    conceptCoverageScore = Math.round((coveredConcepts.length / evalCfg.expectedConcepts.length) * 100);
+  }
+
+  const genericFillerHits = Array.isArray(evalCfg.genericFillerPhrases)
+    ? evalCfg.genericFillerPhrases.filter((p) => normResp.includes(normalizeText(p)))
+    : [];
+  const overstatedHits = Array.isArray(evalCfg.overstatedClaims)
+    ? evalCfg.overstatedClaims.filter((p) => normResp.includes(normalizeText(p)))
+    : [];
+
   if (!normResp) {
     scores.relevance = 0;
+  } else if (conceptCoverageScore !== null) {
+    const overlap = promptKeywords.length > 0 ? promptKeywords.filter((w) => normResp.includes(w)).length / promptKeywords.length : 0.5;
+    const kwRel = Math.round(overlap * 100);
+    const fillerPenalty = Math.min(30, genericFillerHits.length * 5);
+    scores.relevance = Math.max(0, Math.min(100, Math.round(conceptCoverageScore * 0.65 + kwRel * 0.35 - fillerPenalty)));
+    if (scores.accuracy === null) {
+      const baseAcc = conceptCoverageScore > 0 ? Math.round(conceptCoverageScore * 0.55 + 35) : 15;
+      scores.accuracy = Math.max(0, Math.min(100, baseAcc - overstatedHits.length * 10));
+    }
+    const conceptPassed = conceptCoverageScore >= 60 && overstatedHits.length === 0;
+    const conceptIssues = [];
+    if (missingConcepts.length > 0) conceptIssues.push(`Missing core concepts: ${missingConcepts.join(', ')}`);
+    if (genericFillerHits.length > 0) conceptIssues.push(`Generic off-topic filler detected: ${genericFillerHits.slice(0, 4).join(', ')}`);
+    if (overstatedHits.length > 0) conceptIssues.push(`Potentially overstated claims needing review: ${overstatedHits.join(', ')}`);
+    evaluations.push({
+      method: 'concept_coverage',
+      evaluator: 'domain-concept-validator',
+      score: scores.relevance,
+      passed: conceptPassed,
+      issues: conceptIssues,
+      details: `Covered ${coveredConcepts.length}/${evalCfg.expectedConcepts.length} expected domain concepts`
+    });
   } else if (promptKeywords.length > 0) {
     const overlap = promptKeywords.filter((w) => normResp.includes(w)).length;
     const baseRel = Math.min(100, Math.round(55 + (overlap / promptKeywords.length) * 45));
@@ -641,7 +693,7 @@ export async function evaluateExecution({
     scores.relevance = normResp.length > 10 ? 85 : 30;
   }
 
-  // Determine overall pass status from primary evaluations
+  // Determine overall pass status & structured diagnostic scorecard
   const primaryFailed = evaluations.some((e) => !e.passed);
   const passed = Boolean(responseText && responseText.trim().length > 0 && !primaryFailed);
 
@@ -651,10 +703,57 @@ export async function evaluateExecution({
     failureType = failedEval?.method || 'quality_threshold';
   }
 
+  const instScore = scores.instructionFollowing;
+  const relScore = scores.relevance ?? 0;
+  const accScore = scores.accuracy ?? relScore;
+  const reviewRequired = Boolean(
+    testCase.requiresManualReview ||
+      overstatedHits.length > 0 ||
+      missingConcepts.length >= 3 ||
+      (dupReport.semanticOverlaps >= 6 && relScore < 75)
+  );
+
+  const diagnosticSummary = {
+    instructionFollowing: {
+      status: instScore === null ? 'N/A' : instScore >= 85 ? 'PASS' : instScore >= 60 ? 'WARN' : 'FAIL',
+      score: instScore,
+      expectedCount: evalCfg.expectedCount || null,
+      actualCount: evalCfg.expectedCount ? dupReport.totalItems : null
+    },
+    repetition: {
+      status: dupReport.status,
+      score: dupReport.score,
+      exactDuplicates: dupReport.exactDuplicates,
+      nearDuplicates: dupReport.nearDuplicates,
+      semanticOverlaps: dupReport.semanticOverlaps,
+      distinctConceptEstimate: dupReport.distinctConceptEstimate
+    },
+    topicRelevance: {
+      status: relScore >= 75 ? 'PASS' : relScore >= 50 ? 'WARN' : 'FAIL',
+      score: relScore,
+      coveredConcepts,
+      missingConcepts,
+      genericFillerHits
+    },
+    technicalAccuracy: {
+      status: accScore < 55 ? 'FAIL' : reviewRequired ? 'REVIEW' : 'PASS',
+      score: accScore,
+      reviewRequired,
+      overstatedHits
+    },
+    overallAssessment:
+      !responseText?.trim() || (instScore !== null && instScore < 65) || dupReport.status === 'FAIL' || accScore < 20
+        ? 'Weak'
+        : !passed || reviewRequired || dupReport.status === 'WARN' || relScore < 70
+          ? 'Moderate'
+          : 'Strong'
+  };
+
   return {
     scores,
     evaluations,
     duplicationReport: dupReport,
+    diagnosticSummary,
     passed,
     failureType
   };

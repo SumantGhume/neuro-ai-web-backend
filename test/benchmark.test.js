@@ -711,3 +711,75 @@ test('Live Provider Discovery & Real Execution Check (Ollama when online)', asyn
   assert.ok(execData.results[0].latencyMs > 0);
   assert.ok(execData.results[0].response.length > 0);
 });
+
+test('Unit: Diagnostic Evaluator flags paraphrased overlaps, missing concepts, and review on real 45-point Qwen output', async () => {
+  const realQwenOutput = [
+    '1. Scalability across multiple clients without additional infrastructure costs.',
+    '2. Improved efficiency by optimizing resource allocation among tenants.',
+    '3. Enhanced security through targeted protection against malicious activities.',
+    '4. Reduced maintenance overhead with scalable management systems.',
+    '5. Increased flexibility for different tenant needs within a single system.',
+    '6. Better performance due to optimized resource usage per client.',
+    '7. Simplified compliance monitoring with uniform policy application.',
+    '8. Easier troubleshooting via centralized logs and analytics.',
+    '9. Greater control over access levels based on user profiles.',
+    '10. Automated scaling capabilities tailored to varying workloads.',
+    '11. Seamless integration into existing IT environments with minimal disruption.',
+    '12. Cost-effective solution for managing API rate limits across multiple endpoints.',
+    '13. Improved scalability of AI models without increasing server count.',
+    '14. Enhanced security through adaptive detection mechanisms.',
+    '15. More efficient use of computing resources by clients.',
+    '16. Streamlined deployment process for new tenants or services.',
+    '17. Optimized resource allocation among concurrent users.',
+    '18. Reduced risk of denial-of-service attacks due to intelligent filtering.',
+    '19. Lower operational costs associated with shared infrastructure.',
+    '20. Faster time-to-market for deploying new features and products.',
+    '21. Increased availability of systems as fewer servers are utilized.',
+    '22. Better protection against DDoS attacks through dynamic rate limiting.',
+    '23. Simplified auditing and compliance reporting on tenant usage patterns.',
+    '24. Improved user experience via reduced latency and improved service performance.',
+    '25. Automated enforcement of access controls based on predefined policies.',
+    '26. Enhanced monitoring capabilities provided by real-time data analysis tools.',
+    '27. Cost savings achieved from optimized use of AI resources across multiple clients.',
+    '28. Easier scaling to meet growing client demands without manual intervention.',
+    '29. Reduced risk of overloading system resources with heavy traffic bursts.',
+    '30. More efficient resource utilization per transaction or request processed.',
+    '31. Improved resilience against sudden spikes in client activity.',
+    '32. Better control over API rate limits for different types of requests.',
+    '33. Increased security through adaptive detection mechanisms that learn from user behavior.',
+    '34. Simplified management and maintenance due to centralized administration interfaces.',
+    '35. Enhanced scalability as more tenants join the platform seamlessly.',
+    '36. Lower operational costs by sharing expensive computational resources among users.',
+    '37. Greater flexibility in setting up custom AI models tailored to specific needs.',
+    '38. Easier monitoring and reporting on tenant-specific usage metrics.',
+    '39. Reduced risk of performance degradation during peak periods with load balancing techniques.',
+    '40. More efficient use of network bandwidth across multiple clients.',
+    '41. Improved resilience against malicious traffic patterns with advanced anomaly detection algorithms.',
+    '42. Better resource utilization through dynamic allocation based on client demand fluctuations.',
+    '43. Simplified management processes for IT teams handling multi-tenant environments.',
+    '44. Enhanced security posture due to intelligent identification and mitigation of threats per tenant.',
+    '45. Increased efficiency by offloading routine rate limiting tasks from end-users, focusing them on more strategic activities.'
+  ].join('\n');
+
+  const { CORE_SUITES_DATA } = await import('../src/services/benchmark/seedDataCore.js');
+  const repSuite = CORE_SUITES_DATA.find((s) => s.slug === 'repetition-diversity-suite');
+  const rep01 = repSuite.cases.find((c) => c.testCode === 'REP-01');
+  assert.ok(repSuite.cases.some((c) => c.testCode === 'REP-11'), 'REP-11 30-pt technical suite case should be seeded');
+
+  const res = await evaluateExecution({
+    testCase: { ...rep01, category: 'repetition' },
+    responseText: realQwenOutput,
+    duplicationThreshold: 0.78
+  });
+
+  assert.equal(res.duplicationReport.totalItems, 45);
+  assert.equal(res.duplicationReport.exactDuplicates, 0);
+  assert.ok(res.duplicationReport.semanticOverlaps >= 6, `Expected >=6 semantic overlaps, got ${res.duplicationReport.semanticOverlaps}`);
+  assert.equal(res.duplicationReport.status, 'WARN');
+  assert.equal(res.diagnosticSummary.instructionFollowing.status, 'PASS');
+  assert.equal(res.diagnosticSummary.repetition.status, 'WARN');
+  assert.ok(res.diagnosticSummary.topicRelevance.missingConcepts.includes('RPM limits'));
+  assert.ok(res.diagnosticSummary.topicRelevance.missingConcepts.includes('TPM limits'));
+  assert.equal(res.diagnosticSummary.technicalAccuracy.reviewRequired, true);
+  assert.equal(res.diagnosticSummary.overallAssessment, 'Moderate');
+});

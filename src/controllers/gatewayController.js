@@ -240,6 +240,8 @@ export async function chatCompletions(req, res, next) {
       },
       _meta: {
         latency_ms: latencyMs,
+        generation_ms: fastApiResult?.generation_ms ?? null,
+        tokens_per_sec: fastApiResult?.tokens_per_sec ?? null,
         credits_used: creditsUsed,
         credits_remaining: creditsRemaining,
         resolved_model: resolvedModel,
